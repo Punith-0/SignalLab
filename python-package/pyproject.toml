@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "signallab-rl"
+version = "0.2.0"
+description = "Compare fixed-time and Q-learning traffic signals at a simulated intersection."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Punith Dewangan"}]
+keywords = ["traffic simulation", "reinforcement learning", "q-learning", "education"]
+dependencies = ["numpy>=1.24", "matplotlib>=3.7"]
+
+[project.urls]
+Homepage = "https://punith030.pythonanywhere.com/"
+Source = "https://github.com/Punith-0/SignalLab"
+
+[project.optional-dependencies]
+dashboard = ["Flask>=3.1"]
+training = ["scikit-learn>=1.4"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+signallab_rl = ["original/q_table.npy", "policy_models.json", "templates/*.html"]

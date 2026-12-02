@@ -1,0 +1,50 @@
+name: Publish SignalLab Python package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Build and check distributions
+        run: |
+          python -m pip install build twine
+          python -m build --outdir dist python-package
+          python -m twine check --strict dist/*
+      - name: Test the installed wheel
+        env:
+          MPLBACKEND: Agg
+        run: |
+          python -m venv /tmp/signallab-wheel-test
+          /tmp/signallab-wheel-test/bin/python -m pip install "$(find dist -name '*.whl' -print)[dashboard]"
+          /tmp/signallab-wheel-test/bin/python -I -B python-package/tools/smoke_release.py
+          /tmp/signallab-wheel-test/bin/python -m pip check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signallab-distributions
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/signallab-rl/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signallab-distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

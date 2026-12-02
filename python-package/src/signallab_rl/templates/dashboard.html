@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en" data-theme="{{ theme }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SignalLab · Local simulator</title>
+  <style>
+    :root { color-scheme:light; --bg:#edf2e9; --surface:#fbfdf9; --ink:#183529; --muted:#486454; --line:#cbd8cc; --accent:#25644b; --on:#fff; --fixed:#9e542f; }
+    [data-theme=midnight] { color-scheme:dark; --bg:#141a2d; --surface:#202944; --ink:#f1f4ff; --muted:#bac8ea; --line:#425174; --accent:#a3befc; --on:#15203b; --fixed:#ffc388; }
+    [data-theme=sunset] { --bg:#faece1; --surface:#fff9f3; --ink:#432418; --muted:#754c3d; --line:#e5c7b9; --accent:#a43d2c; --on:#fff; --fixed:#345f78; }
+    [data-theme=monochrome] { --bg:#ececec; --surface:#fff; --ink:#191919; --muted:#515151; --line:#ccc; --accent:#272727; --on:#fff; --fixed:#696969; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,sans-serif; }
+    header, main { max-width:1120px; margin:auto; padding-inline:clamp(16px,4vw,48px); }
+    header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding-block:20px; }
+    header strong { font-size:1.25rem; }
+    a { color:var(--accent); text-underline-offset:3px; }
+    h1,h2,p { margin:0; }
+    h1 { font-size:clamp(2rem,6vw,4.3rem); line-height:1.02; letter-spacing:-.06em; max-width:15ch; }
+    h2 { font-size:1.2rem; margin-bottom:10px; }
+    .intro { margin:22px 0 26px; }
+    .intro p { margin-top:12px; color:var(--muted); }
+    .card { background:var(--surface); border:1px solid var(--line); border-radius:19px; padding:clamp(14px,3vw,24px); margin-bottom:16px; }
+    .controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr)); align-items:end; gap:12px; }
+    label { display:grid; gap:4px; font-size:.88rem; font-weight:600; min-width:0; }
+    input,select,button { min-height:44px; border:1px solid var(--line); border-radius:9px; padding:6px 10px; background:var(--surface); color:var(--ink); font:inherit; width:100%; }
+    button { background:var(--accent); color:var(--on); cursor:pointer; font-weight:700; }
+    :focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+    .error { color:var(--ink); border-left:5px solid var(--fixed); }
+    .chips { display:flex; flex-wrap:wrap; gap:8px 20px; margin-bottom:12px; color:var(--muted); }
+    .fixed { color:var(--fixed); }
+    .adaptive { color:var(--accent); }
+    canvas { display:block; width:100%; height:clamp(150px,30vw,270px); }
+    table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+    th,td { text-align:left; padding:9px 6px; border-bottom:1px solid var(--line); }
+    .downloads { display:flex; flex-wrap:wrap; gap:8px 18px; margin-top:16px; }
+    .foot { color:var(--muted); padding:6px 0 28px; }
+    @media (max-width:420px) { th,td { font-size:.85rem; } header { align-items:flex-start; flex-direction:column; } }
+  </style>
+</head>
+<body>
+  <header><strong>{{ info.name }}</strong><span>Built by <a href="{{ info.github_profile }}">{{ info.author }}</a> · <a href="{{ info.github }}">GitHub repository</a></span></header>
+  <main>
+    <section class="intro"><h1>One intersection. Two controllers.</h1><p>Give the fixed timer and Q-learning agent the same traffic. See how their queues change.</p></section>
+    <form class="card controls" method="get" aria-label="Simulation settings">
+      <label>Theme<select name="theme">{% for item in themes %}<option value="{{ item }}"{% if theme == item %} selected{% endif %}>{{ item|capitalize }}</option>{% endfor %}</select></label>
+      <label>Traffic preset<select name="preset">{% for item, rates in presets.items() %}<option value="{{ item }}" data-ns="{{ rates.p_ns }}" data-ew="{{ rates.p_ew }}"{% if preset == item %} selected{% endif %}>{{ item|replace('_', ' ')|title }}</option>{% endfor %}</select></label>
+      <label>NS arrivals<input required name="p_ns" type="number" min="0" max="1" step="any" value="{{ ns }}"></label>
+      <label>EW arrivals<input required name="p_ew" type="number" min="0" max="1" step="any" value="{{ ew }}"></label>
+      <label>Seed<input required name="seed" type="number" min="0" max="4294967295" step="1" value="{{ seed }}"></label>
+      <button type="submit">Run comparison</button>
+    </form>
+    {% if error %}<p class="card error" role="alert">{{ error }}</p>{% endif %}
+    {% if result %}
+    <section class="card">
+      <h2>Total waiting vehicles by step</h2>
+      <div class="chips"><b class="fixed">Solid · Fixed timer</b><b class="adaptive">Dashed · Q-learning</b><span>{{ result.steps }} steps · seed {{ result.seed }}</span></div>
+      <canvas id="chart" aria-label="Line chart of waiting vehicles over time. Summary statistics follow." role="img"></canvas>
+      <script id="samples" type="application/json">{{ [result.fixed, result.adaptive] | tojson }}</script>
+    </section>
+    <section class="card">
+      <h2>Run summary</h2>
+      <table><thead><tr><th scope="col">Metric</th><th scope="col">Fixed timer</th><th scope="col">Q-learning</th></tr></thead><tbody>
+        {% for key, label in [('avg_queue', 'Mean queue'), ('max_queue', 'Peak queue'), ('return', 'Total reward'), ('switches', 'Switches')] %}
+        <tr><th scope="row">{{ label }}</th>{% for policy in ['fixed', 'adaptive'] %}<td>{{ '%.2f'|format(result.summary[policy][key]) if key == 'avg_queue' else result.summary[policy][key] }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody></table>
+      <div class="downloads">{% for policy, label in [('fixed','Fixed timer CSV'), ('adaptive','Q-learning CSV')] %}<a href="{{ url_for('dashboard', theme=theme, preset=preset, p_ns=ns, p_ew=ew, seed=seed, download=policy) }}">{{ label }}</a>{% endfor %}</div>
+    </section>
+    {% endif %}
+    <p class="foot">{{ joke }}</p>
+  </main>
+  <script>
+    const controls = document.querySelector('.controls').elements;
+    controls.preset.addEventListener('change', () => {
+      const rates = controls.preset.selectedOptions[0].dataset;
+      controls.p_ns.value = rates.ns;
+      controls.p_ew.value = rates.ew;
+    });
+    const canvas = document.querySelector('#chart');
+    if (canvas) {
+      const series = JSON.parse(document.querySelector('#samples').textContent).map(trace => trace.map(frame => frame.q_ns + frame.q_ew));
+      const peak = Math.max(1, ...series.flat());
+      const styles = getComputedStyle(document.documentElement);
+      const ctx = canvas.getContext('2d');
+      const draw = () => {
+        const {width, height} = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        ctx.scale(dpr, dpr);
+        const left = 30, top = 14, right = width - 12, bottom = height - 24;
+        ctx.strokeStyle = styles.getPropertyValue('--line').trim();
+        ctx.strokeRect(left, top, right-left, bottom-top);
+        ctx.fillStyle = styles.getPropertyValue('--muted').trim();
+        ctx.font = '12px system-ui';
+        ctx.fillText(peak, 2, top+4);
+        ctx.fillText('0', 4, bottom+4);
+        ctx.fillText('1', left, height-5);
+        ctx.fillText(series[0].length, right-23, height-5);
+        series.forEach((samples, index) => {
+          ctx.beginPath();
+          ctx.lineWidth = 2;
+          ctx.setLineDash(index ? [5, 4] : []);
+          ctx.strokeStyle = styles.getPropertyValue(index ? '--accent' : '--fixed').trim();
+          samples.forEach((value, step) => {
+            const x = left + (right-left) * step / (samples.length-1);
+            const y = bottom - (bottom-top) * value / peak;
+            if (step === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+        });
+      };
+      new ResizeObserver(draw).observe(canvas);
+    }
+  </script>
+</body>
+</html>

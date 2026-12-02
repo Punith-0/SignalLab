@@ -22,3 +22,25 @@
 #guest-form .btn { justify-content:space-between; min-height:54px; border-radius:13px; }
 #guest-form #login-message:empty { display:none; }
 .studio-site .login-form .login-footer { justify-content:flex-end; margin-top:24px; }
+
+
+/* Garden's studio sidebar sits on a light surface. */
+:root[data-theme="garden"] .studio-site .sidebar {
+  --sidebar-ink: #183e30;
+  --sidebar-muted: #3e6151;
+  background: #f4f8ef;
+}
+:root[data-theme="garden"] .studio-site .sidebar .nav-item:hover:not(.active) {
+  background: #e4efdf;
+  color: var(--sidebar-ink);
+}
+:root[data-theme="garden"] .studio-site .sidebar .nav-item .nav-num {
+  opacity: 1;
+}
+:root[data-theme="garden"] .studio-site .sidebar .nav-item.active {
+  color: #fff;
+}
+:root[data-theme="garden"] .studio-site .sidebar .profile .icon-btn {
+  color: var(--sidebar-ink);
+  border-color: #8aa99a;
+}

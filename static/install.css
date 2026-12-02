@@ -1,0 +1,21 @@
+[data-install-app][hidden] { display:none !important; }
+.install-compact { display:none; }
+#install-guide { width:min(410px,calc(100% - 32px)); padding:24px; border:1px solid var(--line); border-radius:20px; background:var(--surface,#fff); color:var(--ink,#172923); }
+#install-guide::backdrop { background:#10231fc9; }
+#install-guide p { line-height:1.55; margin:12px 0 20px; }
+#guest-recaptcha { min-width:0; }
+.login-footer [data-install-app] { margin-inline-end:auto; }
+@media (max-width:950px) { .install-compact:not([hidden]) { display:inline-flex; font-size:12px; white-space:nowrap; } }
+@media (max-width:650px) {
+  .studio-site .login-screen { display:flex; flex-direction:column; min-height:100svh; }
+  .studio-site .login-art { order:2; min-height:0; padding:24px max(18px,env(safe-area-inset-left)); }
+  .studio-site .login-art .wordmark,.studio-site .login-art .login-bottom,.studio-site .login-art .login-story > :not(.login-scene) { display:none; }
+  .studio-site .login-form-wrap { order:1; padding:max(18px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 12px max(14px,env(safe-area-inset-left)); }
+  .studio-site .login-form { padding:22px 20px; }
+  .studio-site .login-form #auth-title { margin-top:16px; }
+  .studio-site .login-scene { margin:0; max-width:100%; }
+  .studio-site .sidebar { padding-top:max(5px,env(safe-area-inset-top)); }
+  .studio-site .nav-item,.install-compact { min-height:44px; }
+  .studio-site .workspace { min-width:0; padding-bottom:env(safe-area-inset-bottom); }
+  .studio-site .control-panel input,.studio-site .control-panel select { font-size:16px; }
+}

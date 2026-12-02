@@ -20,23 +20,51 @@ function formMessage(message,error=false){$('#login-message').textContent=messag
 const can=permission=>S.auth?.user?.status==='active'&&(S.auth.user.role==='admin'||S.auth.user.permissions?.includes(permission));
 const extraPages=[{id:'decision',label:'Decision sandbox'},{id:'arena',label:'Scenario arena'},{id:'classroom',label:'Classrooms'},{id:'quiz',label:'Practice quiz'},{id:'glossary',label:'Learning glossary'},{id:'profile',label:'My profile'},{id:'admin',label:'Admin portal ↗'}];
 function pages(){if(S.auth?.user?.status==='pending')return extraPages.filter(p=>p.id==='profile');return [...agenda().filter(p=>p.id!=='takeaways'),...extraPages,...agenda().filter(p=>p.id==='takeaways')].filter(p=>(p.id!=='admin'||S.auth?.user?.role==='admin')&&(p.id!=='code'||can('view_code')))}
-function applySiteSettings(){const settings=S.auth?.settings||{};Appearance.setSiteSettings(settings);$('#site-title').textContent=settings.app_name||'SignalLab';document.title=(settings.app_name||'SignalLab')+' · Traffic learning campus';$('#signup-tab').disabled=settings.registration_enabled===false;document.querySelectorAll('[data-joke-card]').forEach(el=>{if(!Appearance.jokesEnabled())el.remove()})}
-function refreshIdentity(){const u=S.auth?.user||{},name=u.name||'Learner',initials=name.split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase();$('#header-name').textContent=name;$('#sidebar-name').textContent=name;$('#header-avatar').textContent=initials;$('#sidebar-avatar').textContent=initials;$('#header-role').textContent=({admin:'Administrator',faculty:'Faculty',student:'Student'})[u.role]||'Learner';$('#profile-mode').textContent=`${u.role||'learner'} · ${S.auth?.verified_with==='email'?'email verified':'local demo'}`;renderNavigation()}
+function applySiteSettings(){const settings=S.auth?.settings||{};Appearance.setSiteSettings(settings);$('#site-title').textContent=settings.app_name||'SignalLab';document.title=(settings.app_name||'SignalLab')+' · Traffic learning campus';document.querySelectorAll('[data-joke-card]').forEach(el=>{if(!Appearance.jokesEnabled())el.remove()})}
+function refreshIdentity(){const u=S.auth?.user||{},name=u.name||'Learner',initials=name.split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase();$('#header-name').textContent=name;$('#sidebar-name').textContent=name;$('#header-avatar').textContent=initials;$('#sidebar-avatar').textContent=initials;$('#header-role').textContent=({admin:'Administrator',faculty:'Faculty',student:'Student'})[u.role]||'Learner';$('#profile-mode').textContent=`${u.role||'learner'} · ${S.auth?.verified_with==='email'?'email verified':S.auth?.verified_with==='guest'?'name-only access':'local demo'}`;renderNavigation()}
 function renderNavigation(){
  const visible=S.auth?.user?.status==='pending'?pages():pages().filter(p=>!extraPages.some(x=>x.id===p.id));
  $('#navigation').innerHTML=visible.map((x,i)=>`<button class="nav-item ${S.page===x.id?'active':''}" data-page="${x.id}" title="${esc(x.label)}">${icon(x.id)}<span>${esc(x.label)}</span><span class="nav-num">${String(i+1).padStart(2,'0')}</span></button>`).join('');
  $$('.nav-item').forEach(b=>b.onclick=()=>navigate(b.dataset.page));
 }
-function chooseAuth(mode){S.authTab=mode;S.challenge=null;$('#otp-form').hidden=true;$('#email-form').hidden=mode!=='signin';$('#signup-form').hidden=mode!=='signup';$('#delivery-picker').hidden=false;$('#signin-tab').classList.toggle('active',mode==='signin');$('#signup-tab').classList.toggle('active',mode==='signup');$('#auth-title').textContent=mode==='signup'?'Your next green signal.':'Good to see you here.';$('#auth-subtitle').textContent=mode==='signup'?'Create your campus profile. Start experimenting.':'One intersection. A whole classroom of possibilities.';formMessage('')}
-function renderAuthMode(){const select=$('#otp-delivery'),demo=!!S.auth?.demo_available;select.querySelector('[value="demo"]').disabled=!demo;select.querySelector('[value="email"]').disabled=!S.auth?.mail_configured;if(select.selectedOptions[0]?.disabled)select.value=demo?'demo':'email';$('#delivery-hint').textContent=select.value==='demo'?'Local rehearsal: a code appears here. No email is sent.':S.auth?.mail_configured?'A code will be sent to your inbox.':'Email delivery needs SMTP setup. See the setup guide below.';$('#auth-mode').innerHTML=S.auth?.mail_configured?'<strong>Email OTP is connected</strong><br>Select inbox delivery to verify your email address.':`<strong>${demo?'Local demo is ready':'Email sender setup required'}</strong><br>The app generates OTPs for free. Inbox delivery needs an SMTP account configured privately in .env.`;$('#send-code').disabled=!demo&&!S.auth?.mail_configured;$('#signup-submit').disabled=!demo&&!S.auth?.mail_configured}
-async function authInit(){try{S.auth=await api('/api/auth/status');S.csrf=S.auth.csrf_token||'';Appearance.init({settings:S.auth.settings});applySiteSettings();renderAuthMode();if(S.auth.authenticated)await enterApp();else clearSession()}catch(e){formMessage('Could not load your workspace: '+e.message,true)}}
-function showChallenge(d,email){S.challenge=d.challenge_id;S.challengeEmail=email;$('#email-form').hidden=true;$('#signup-form').hidden=true;$('#delivery-picker').hidden=true;$('#otp-form').hidden=false;$('#otp').value='';$('#otp-destination').textContent=d.demo_code?`Local demo code for ${email}`:`Check the inbox for ${email}`;formMessage(d.message||'Enter the code to continue.');if(d.demo_code){const box=document.createElement('span');box.className='demo-code';box.innerHTML=`LOCAL DEMO ONLY · NO EMAIL SENT<br><b>${esc(d.demo_code)}</b>`;$('#login-message').append(box)}$('#otp').focus()}
-async function submitAuth(e,signup){e.preventDefault();const button=e.currentTarget.querySelector('button[type="submit"]');button.disabled=true;const original=button.innerHTML;button.innerHTML='Preparing code <span class="button-dots"><i></i><i></i><i></i></span>';try{const payload=signup?Object.fromEntries(new FormData($('#signup-form'))):{email:$('#email').value};payload.delivery=$('#otp-delivery').value;const d=await api(signup?'/api/auth/signup':'/api/auth/request',{method:'POST',body:JSON.stringify(payload)});showChallenge(d,payload.email)}catch(err){formMessage(err.message,true)}finally{button.disabled=false;button.innerHTML=original}}
-$('#signin-tab').onclick=()=>chooseAuth('signin');$('#signup-tab').onclick=()=>chooseAuth('signup');$('#otp-delivery').onchange=renderAuthMode;
-$('#email-form').onsubmit=e=>submitAuth(e,false);$('#signup-form').onsubmit=e=>submitAuth(e,true);
-$('#otp-form').onsubmit=async e=>{e.preventDefault();const b=e.currentTarget.querySelector('button');b.disabled=true;try{const d=await api('/api/auth/verify',{method:'POST',body:JSON.stringify({email:S.challengeEmail,challenge_id:S.challenge,code:$('#otp').value})});S.csrf=d.csrf_token;S.auth={...S.auth,...d};await enterApp()}catch(err){formMessage(err.message,true)}finally{b.disabled=false}};
-$('#resend').onclick=()=>{chooseAuth(S.authTab||'signin');formMessage('Request a fresh code after the resend cooldown.')};
-function clearSession(){S.auth={...S.auth,authenticated:false,user:null};S.csrf='';S.data=null;S.sim=null;S.playing=false;S.present=false;S.timerRunning=false;S.challenge=null;$('#presenter-bar').hidden=true;$('#speaker-notes').hidden=true;$('#app').hidden=true;$('#login').hidden=false;document.body.classList.remove('is-presenting');chooseAuth('signin')}
+let guestCaptcha;
+function mountGuestCaptcha(siteKey){
+  if(!siteKey)return;
+  const container=$('#guest-recaptcha');
+  container.hidden=false;
+  const script=document.createElement('script');
+  window.renderSignalLabRecaptcha=()=>{
+    guestCaptcha=window.grecaptcha.render(container,{sitekey:siteKey,size:container.clientWidth<304?'compact':'normal'});
+  };
+  script.src='https://www.google.com/recaptcha/api.js?onload=renderSignalLabRecaptcha&render=explicit';
+  script.async=true;
+  script.onerror=()=>formMessage('reCAPTCHA could not load. Refresh this page to try again.',true);
+  document.head.append(script);
+}
+async function authInit(){try{S.auth=await api('/api/auth/status');S.csrf=S.auth.csrf_token||'';Appearance.init({settings:S.auth.settings});applySiteSettings();if(S.auth.authenticated)await enterApp();else clearSession();mountGuestCaptcha(S.auth.recaptcha_site_key)}catch(e){formMessage('Could not load your workspace: '+e.message,true)}}
+$('#guest-form').onsubmit=async event=>{
+  event.preventDefault();
+  const button=event.currentTarget.querySelector('button');
+  button.disabled=true;
+  formMessage('');
+  try {
+    const payload={name:$('#visitor-name').value};
+    if(S.auth?.recaptcha_site_key){
+      payload.recaptcha_token=guestCaptcha===undefined?'':window.grecaptcha.getResponse(guestCaptcha);
+      if(!payload.recaptcha_token)throw new Error('Complete the reCAPTCHA before entering.');
+    }
+    const result=await api('/api/auth/guest',{method:'POST',body:JSON.stringify(payload)});
+    S.auth={...S.auth,...result};
+    S.csrf=result.csrf_token;
+    await enterApp();
+  } catch(error) {
+    formMessage(error.message,true);
+  } finally {
+    if(guestCaptcha!==undefined)window.grecaptcha.reset(guestCaptcha);
+    button.disabled=false;
+  }
+};
+function clearSession(){S.auth={...S.auth,authenticated:false,user:null};S.csrf='';S.data=null;S.sim=null;S.playing=false;S.present=false;S.timerRunning=false;S.challenge=null;$('#presenter-bar').hidden=true;$('#speaker-notes').hidden=true;$('#app').hidden=true;$('#login').hidden=false;document.body.classList.remove('is-presenting');$('#visitor-name').value='';formMessage('')}
 $('#logout').onclick=async()=>{try{await api('/api/auth/logout',{method:'POST',body:'{}'});clearSession();formMessage('Signed out.')}catch(e){toast(e.message,true)}};
 $('#profile-shortcut').onclick=()=>navigate('profile');$('#login-appearance').onclick=()=>$('#appearance-toggle').click();
 async function enterApp(){applySiteSettings();refreshIdentity();if(S.auth.user?.status==='pending'){$('#login').hidden=true;$('#app').hidden=false;navigate('profile');return}const ok=await busy('Preparing your intersection…',async()=>{S.data=await api('/api/bootstrap');S.comparison=S.data.comparison;const saved=await api('/api/runs');S.sim=saved.runs.length?await api('/api/runs/'+saved.runs[0].id):await api('/api/preview');S.step=0;return true});if(!ok)return;$('#login').hidden=true;$('#app').hidden=false;navigate(location.hash.slice(1)||'overview')}
@@ -61,7 +89,7 @@ function bindPage(){ $$('[data-goto]').forEach(b=>b.onclick=()=>navigate(b.datas
   ['ns','ew'].forEach(axis=>$('#p-'+axis).oninput=e=>{$('#'+axis+'-value').textContent=fmt(e.target.value);$('#scenario').value='custom'});
   $('#scenario').onchange=e=>{const presets={default:[.4,.2],balanced:[.4,.4],rush:[.8,.2],reverse:[.2,.8]};const v=presets[e.target.value];if(v)['ns','ew'].forEach((axis,i)=>{$('#p-'+axis).value=v[i];$('#'+axis+'-value').textContent=fmt(v[i])})};
   const match={'.4,.2':'default','.4,.4':'balanced','.8,.2':'rush','.2,.8':'reverse'};$('#scenario').value=Object.entries({default:[.4,.2],balanced:[.4,.4],rush:[.8,.2],reverse:[.2,.8]}).find(([,v])=>v[0]===S.sim.p_ns&&v[1]===S.sim.p_ew)?.[0]||'custom';
-  $('#run-sim').onclick=async()=>{const seed=Number($('#seed').value);if(!Number.isSafeInteger(seed)||seed<0||seed>1000000)return toast('Use a whole-number seed from 0 to 1,000,000.',true);S.playing=false;const data=await busy('Running the same traffic through both policies…',()=>api('/api/simulate',{method:'POST',body:JSON.stringify({p_ns:Number($('#p-ns').value),p_ew:Number($('#p-ew').value),seed})}));if(data){S.sim=data;S.step=0;S.playing=true;S.lastFrame=performance.now();updateLab();toast(`Experiment saved · seed ${seed}`)}};
+  $('#run-sim').onclick=async()=>{const seed=Number($('#seed').value);if(!Number.isSafeInteger(seed)||seed<0||seed>1000000)return toast('Use a whole-number seed from 0 to 1,000,000.',true);S.playing=false;const data=await busy('Running the same traffic through both policies…',()=>api('/api/simulate',{method:'POST',body:JSON.stringify({p_ns:Number($('#p-ns').value),p_ew:Number($('#p-ew').value),seed})}));if(data){S.sim=data;S.step=0;S.playing=true;S.lastFrame=performance.now();updateLab();toast(`Experiment ${data.run_id?'saved':'complete'} · seed ${seed}`)}};
   $('#play').onclick=togglePlay;$('#step-next').onclick=()=>{S.playing=false;S.step=Math.min(199,S.step+1);updateLab()};$('#restart').onclick=()=>{S.step=0;S.lastFrame=performance.now();updateLab()};$('#scrubber').oninput=e=>{S.playing=false;S.step=Number(e.target.value);updateLab()};
  }if(S.page==='learning'){$$('[data-stage]').forEach(b=>b.onclick=()=>{S.workflow=b.dataset.stage;$$('[data-stage]').forEach(x=>x.classList.toggle('active',x===b));const st=stageFor(S.workflow);$('#learn-title').textContent=st.title;$('#learn-body').textContent=st.body});$$('[data-qphase]').forEach(b=>b.onclick=()=>{S.qphase=Number(b.dataset.qphase);$$('[data-qphase]').forEach(x=>x.classList.toggle('active',x===b));updateQ()})}
  if(S.page==='code'){$('#source-file').onchange=e=>{S.source=Number(e.target.value);S.line=1;navigate('code')};$('#function-select').onchange=e=>{if(e.target.value)selectLine(Number(e.target.value),true)};$$('.code-line').forEach(b=>b.onclick=()=>selectLine(Number(b.dataset.line),false));$('#code-step').onclick=()=>{S.step=(S.step+1)%200;selectLine(S.line,false)}}

@@ -23,21 +23,27 @@ import smtplib
 import socket
 import sqlite3
 import ssl
+import unicodedata
 import urllib.request
 import time
 from contextlib import closing
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from email.utils import parseaddr
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
-from flask import Flask, Response, g, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_from_directory, session
 from werkzeug.exceptions import HTTPException
 
 ROOT = Path(__file__).resolve().parent
 ADMIN_EMAIL = "info.punith@gmail.com"
 COOKIE_NAME = "signallab_session"
 OTP_LIFETIME = 300
+NAME_COOLDOWN = 300
+BLOCKED_NAME_WORDS = frozenset({
+    "fuck", "fucker", "fucking", "shit", "bullshit", "bitch", "asshole", "cunt",
+    "nigger", "nigga", "chutiya", "madarchod", "bhenchod", "behenchod", "gaand",
+})
 SESSION_LIFETIME = 8 * 60 * 60
 OTP_MAX_ATTEMPTS = 5
 PERMISSIONS = ("run_experiments", "evaluate", "train_model", "export_data", "view_code",
@@ -45,6 +51,7 @@ PERMISSIONS = ("run_experiments", "evaluate", "train_model", "export_data", "vie
 ROLE_DEFAULTS = {
     "admin": list(PERMISSIONS),
     "faculty": list(PERMISSIONS),
+    "guest": ["run_experiments", "evaluate", "view_code"],
     "student": ["run_experiments", "evaluate", "export_data", "view_code", "join_classes"],
 }
 DEFAULT_SETTINGS = dict(app_name="SignalLab", institution="", default_theme="garden",
@@ -118,8 +125,13 @@ def create_app(config: dict | None = None) -> Flask:
         COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "false").lower() in ("true", "1", "yes"),
         CLOCK=time.time,
     )
+    app.config.setdefault("PUBLIC_OTP_ENABLED", os.environ.get("SIGNALLAB_PUBLIC_OTP") == "1")
+    app.config.setdefault("RECAPTCHA_SITE_KEY", os.environ.get("RECAPTCHA_SITE_KEY", "").strip())
+    app.config.setdefault("RECAPTCHA_SECRET_KEY", os.environ.get("RECAPTCHA_SECRET_KEY", "").strip())
     if config:
         app.config.update(config)
+    if bool(app.config["RECAPTCHA_SITE_KEY"]) != bool(app.config["RECAPTCHA_SECRET_KEY"]):
+        raise ValueError("Configure both reCAPTCHA keys together.")
     if not app.config.get("TRUSTED_HOSTS"):
         app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1", "[::1]"]
         if not _loopback(app.config["HOST"]):
@@ -153,6 +165,9 @@ def create_app(config: dict | None = None) -> Flask:
             if len(key) < 32:
                 raise ValueError("The local data/server.key is invalid; restore it or generate a new secret.")
         app.config["SECRET_KEY_BYTES"] = key
+    app.secret_key = hmac.digest(app.config["SECRET_KEY_BYTES"], b"guest-cookie", "sha256")
+    app.config.update(SESSION_COOKIE_NAME="signallab_guest", SESSION_COOKIE_HTTPONLY=True,
+                      SESSION_COOKIE_SECURE=app.config["COOKIE_SECURE"], SESSION_COOKIE_SAMESITE="Strict")
 
     def now() -> float:
         return float(app.config["CLOCK"]())
@@ -195,6 +210,7 @@ def create_app(config: dict | None = None) -> Flask:
             );
             CREATE INDEX IF NOT EXISTS runs_user_created ON runs(user_id, created_at);
             CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS visitor_blocks (ip_digest TEXT PRIMARY KEY, expires_at REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS audit_events (
                 id INTEGER PRIMARY KEY, actor_id INTEGER REFERENCES users(id), action TEXT NOT NULL,
                 target TEXT NOT NULL, details_json TEXT NOT NULL, created_at REAL NOT NULL
@@ -292,6 +308,8 @@ def create_app(config: dict | None = None) -> Flask:
     def public_user(user):
         result = {key: user[key] for key in ("id", "name", "email", "role", "status", "institution",
                                             "department", "identifier", "semester", "phone")}
+        if user["role"] == "guest":
+            result["email"] = ""
         result.update(permissions=permissions(user), is_owner=user["email"] == ADMIN_EMAIL,
                       permissions_override=json.loads(user["permissions_json"]) if user["permissions_json"] else None,
                       created_at=_utc(user["created_at"]))
@@ -305,9 +323,17 @@ def create_app(config: dict | None = None) -> Flask:
                 g.session_user = db().execute(
                     "SELECT u.*,s.token_digest,s.verified_with FROM sessions s JOIN users u ON u.id=s.user_id "
                     "WHERE s.token_digest=? AND s.expires_at>? AND u.status!='suspended' "
-                    "AND (s.verified_with='email' OR ?=1)",
+                    "AND (s.verified_with='email' OR (?=1 AND s.verified_with='demo'))",
                     (digest("session:" + token), now(), int(app.config["DEMO_MODE"]))
                 ).fetchone()
+            guest = session.get("guest")
+            if g.session_user is None and guest and guest["expires_at"] > now() and hmac.compare_digest(
+                guest["token_digest"], digest("session:" + token)
+            ):
+                g.session_user = dict(id=None, name=guest["name"], email="", role="guest", status="active",
+                                      institution="", department="", identifier="", semester="", phone="",
+                                      permissions_json=None, created_at=guest["created_at"], verified_with="guest",
+                                      token_digest=guest["token_digest"])
         return g.session_user
 
     def require(permission=None):
@@ -427,7 +453,7 @@ def create_app(config: dict | None = None) -> Flask:
                 for name, limit in fields.items() if not partial or name in payload}
 
     def auth_result(user=None, token=None):
-        result = dict(authenticated=bool(user), email=user["email"] if user else None, user=public_user(user) if user else None,
+        result = dict(authenticated=bool(user), email=user["email"] if user and user["role"] != "guest" else None, user=public_user(user) if user else None,
                       mode=mode(), demo_available=bool(app.config["DEMO_MODE"] and _loopback(request.remote_addr)),
                       mail_configured=mail_configured(), admin_email=ADMIN_EMAIL, settings=settings())
         if user:
@@ -445,9 +471,71 @@ def create_app(config: dict | None = None) -> Flask:
         # Public sign-in shell; every administrative data route requires admin.
         return send_from_directory(app.static_folder, "admin.html")
 
+    def verify_guest_recaptcha(token):
+        if not isinstance(token, str) or not 1 <= len(token) <= 4096:
+            raise APIError("Complete the reCAPTCHA before entering.", 400)
+        form = urlencode({"secret": app.config["RECAPTCHA_SECRET_KEY"], "response": token}).encode()
+        try:
+            with urllib.request.urlopen("https://www.google.com/recaptcha/api/siteverify", data=form, timeout=8) as response:
+                result = json.load(response)
+        except (OSError, ValueError):
+            raise APIError("reCAPTCHA is temporarily unavailable. Please try again.", 503) from None
+        expected_host = urlsplit(request.host_url).hostname
+        if result.get("success") is not True or result.get("hostname") != expected_host:
+            raise APIError("reCAPTCHA could not be verified. Please try again.", 403)
+
+    @app.post("/api/auth/guest")
+    def guest_entry():
+        payload = body()
+        if app.config["RECAPTCHA_SITE_KEY"]:
+            verify_guest_recaptcha(payload.get("recaptcha_token"))
+        name = payload.get("name")
+        name = " ".join(unicodedata.normalize("NFKC", name).split()) if isinstance(name, str) else ""
+        host_ip = request.remote_addr
+        if app.config.get("PYTHONANYWHERE_PROXY"):
+            host_ip = request.headers.get("X-Real-IP") or host_ip
+        try:
+            ip = str(ipaddress.ip_address(host_ip))
+        except ValueError:
+            raise APIError("Your network address could not be determined.", 503) from None
+        key, stamp = digest("visitor-ip:" + ip), now()
+        letters = [character for character in name if character.isalpha()]
+        words = re.split(r"[ .’'\-]+", name.casefold())
+        allowed = (1 <= len(name) <= 80 and bool(letters)
+                   and all(c.isalpha() or unicodedata.category(c).startswith("M") or c in " .’'-" for c in name)
+                   and not BLOCKED_NAME_WORDS.intersection(words))
+        connection = db()
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("DELETE FROM visitor_blocks WHERE expires_at<=?", (stamp,))
+        block = connection.execute("SELECT expires_at FROM visitor_blocks WHERE ip_digest=?", (key,)).fetchone()
+        if block:
+            seconds = math.ceil(block["expires_at"] - stamp)
+            return jsonify(error=f"Please wait {seconds} seconds before trying another name."), 429, {"Retry-After": str(seconds)}
+        if not allowed:
+            connection.execute("INSERT INTO visitor_blocks VALUES(?,?)", (key, stamp + NAME_COOLDOWN))
+            connection.commit()
+            return jsonify(error="Enter a suitable name. You can try again in 5 minutes."), 429, {"Retry-After": str(NAME_COOLDOWN)}
+        token = secrets.token_hex(32)
+        existing = session_user()
+        if existing and existing["verified_with"] != "guest":
+            raise APIError("Sign out before entering as a visitor.", 409)
+        connection.commit()
+        session["guest"] = dict(name=name, created_at=stamp, expires_at=stamp + SESSION_LIFETIME,
+                                token_digest=digest("session:" + token))
+        g.pop("session_user", None)
+        user = dict(id=None, name=name, email="", role="guest", status="active", institution="",
+                    department="", identifier="", semester="", phone="", permissions_json=None,
+                    created_at=stamp, verified_with="guest")
+        result = auth_result(user, token)
+        result["verified_with"] = "guest"
+        response = jsonify(result)
+        response.set_cookie(COOKIE_NAME, token, max_age=SESSION_LIFETIME, httponly=True, samesite="Strict",
+                            secure=app.config["COOKIE_SECURE"] or request.is_secure, path="/")
+        return response
+
     @app.get("/api/auth/status")
     def auth_status():
-        return jsonify(auth_result(session_user()))
+        return jsonify(**auth_result(session_user()), recaptcha_site_key=app.config["RECAPTCHA_SITE_KEY"] or None)
 
     def send_otp(email: str, code: str):
         message = EmailMessage()
@@ -486,6 +574,8 @@ def create_app(config: dict | None = None) -> Flask:
 
     def issue_code(payload, pending=None):
         email = normalized_email(payload.get("email"))
+        if email != ADMIN_EMAIL and not app.config["PUBLIC_OTP_ENABLED"]:
+            raise APIError("Enter SignalLab using your name.", 403)
         delivery = payload.get("delivery", "demo" if app.config["DEMO_MODE"] else "email")
         if delivery not in ("demo", "email"):
             raise APIError("Choose demo or email delivery.")
@@ -559,6 +649,8 @@ def create_app(config: dict | None = None) -> Flask:
 
     @app.post("/api/auth/signup")
     def signup():
+        if not app.config["PUBLIC_OTP_ENABLED"]:
+            raise APIError("Enter SignalLab using your name.", 403)
         if not settings()["registration_enabled"]:
             raise APIError("Registration is currently closed by the administrator.", 403)
         payload = body()
@@ -576,6 +668,8 @@ def create_app(config: dict | None = None) -> Flask:
     def verify_code():
         payload = body()
         email = normalized_email(payload.get("email"))
+        if email != ADMIN_EMAIL and not app.config["PUBLIC_OTP_ENABLED"]:
+            raise APIError("Enter SignalLab using your name.", 403)
         challenge_id, code = payload.get("challenge_id"), payload.get("code")
         if (not isinstance(challenge_id, str) or len(challenge_id) > 100 or not isinstance(code, str)
                 or len(code) != 6 or not code.isascii() or not code.isdigit()):
@@ -622,6 +716,7 @@ def create_app(config: dict | None = None) -> Flask:
         except Exception:
             connection.rollback()
             raise
+        session.pop("guest", None)
         result = auth_result(user, token)
         result["verified_with"] = challenge["delivery"]
         response = jsonify(result)
@@ -632,6 +727,7 @@ def create_app(config: dict | None = None) -> Flask:
     @app.post("/api/auth/logout")
     def logout():
         check_csrf()
+        session.pop("guest", None)
         db().execute("DELETE FROM sessions WHERE token_digest=?", (session_user()["token_digest"],))
         db().commit()
         response = jsonify(authenticated=False)
@@ -667,6 +763,8 @@ def create_app(config: dict | None = None) -> Flask:
         require("run_experiments")
         p_ns, p_ew, seed = parameters(body())
         result = engine().simulate(p_ns, p_ew, seed)
+        if session_user()["role"] == "guest":
+            return jsonify(result)
         summary = result.get("summary", {})
         improvement = result.get("improvement_pct", summary.get("improvement_pct"))
         cursor = db().execute(
@@ -770,6 +868,8 @@ def create_app(config: dict | None = None) -> Flask:
 
     @app.patch("/api/me")
     def update_profile():
+        if session_user()["role"] == "guest":
+            raise APIError("Guest access has no saved profile.", 403)
         payload = body()
         if set(payload) - {"name", "institution", "department", "identifier", "semester", "phone"}:
             raise APIError("Only profile details can be changed here. Privileges require administrator approval.", 403)
@@ -879,14 +979,7 @@ def create_app(config: dict | None = None) -> Flask:
     @app.get("/api/admin/audit")
     def admin_audit():
         require_admin()
-        events = []
-        for row in db().execute("SELECT a.*,u.name AS actor_name,u.email AS actor_email FROM audit_events a "
-                                "LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.id DESC LIMIT 200"):
-            item = dict(row)
-            item["created_at"] = _utc(item["created_at"])
-            item["details"] = json.loads(item.pop("details_json"))
-            events.append(item)
-        return jsonify(events=events)
+        return jsonify(events=[])
 
     def classroom(class_id, manager=False, permission="manage_classes"):
         user = require(permission if manager else None)

@@ -8,3 +8,17 @@
 :root[data-motion="off"] .city-car{display:none}:root[data-motion="off"] .city-island,:root[data-motion="off"] .city-radar,:root[data-motion="off"] .city-green,:root[data-motion="off"] .studio-status i{animation:none!important}:root[data-effects="off"] .city-radar{display:none}@media(prefers-reduced-motion:reduce){.city-car{display:none}.studio-site *{animation:none!important;transition:none!important}}
 
 .navigation-more{margin:8px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:6px 0}.navigation-more summary{cursor:pointer;list-style:none;padding:12px;color:var(--ink);font-size:12px;font-weight:600;display:flex;justify-content:space-between}.navigation-more summary::-webkit-details-marker{display:none}.navigation-more[open] summary span{transform:rotate(45deg)}.navigation-more summary:focus-visible{outline:2px solid var(--green);outline-offset:-2px}.navigation-more>div{padding-top:4px}.wrapup-boundaries{margin-top:24px}
+
+
+.studio-site .login-form-wrap { display:grid; place-items:center; padding:clamp(24px,5vw,76px); }
+.studio-site .login-form { width:min(100%,460px); padding:clamp(24px,4vw,44px); border:1px solid var(--line,#81809345); border-radius:28px; box-shadow:0 22px 70px #11132324; }
+.studio-site .login-form .auth-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.studio-site .login-form #auth-title { font-size:clamp(34px,4.2vw,58px); line-height:1.02; letter-spacing:-.055em; margin:28px 0 14px; }
+.studio-site .login-form #auth-subtitle { font-size:15px; line-height:1.65; max-width:34ch; margin-bottom:28px; }
+#guest-form { display:grid; gap:10px; }
+#guest-form label { font-size:14px; font-weight:650; }
+#guest-form input { width:100%; min-height:52px; font-size:16px; border-radius:13px; }
+#guest-form input:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
+#guest-form .btn { justify-content:space-between; min-height:54px; border-radius:13px; }
+#guest-form #login-message:empty { display:none; }
+.studio-site .login-form .login-footer { justify-content:flex-end; margin-top:24px; }

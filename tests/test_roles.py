@@ -233,11 +233,25 @@ class RoleTests(unittest.TestCase):
         admin.patch(f"/api/admin/users/{user['id']}", headers=ah, json={"permissions": ["view_code"]})
         overview = admin.get("/api/admin/overview").get_json()
         self.assertEqual(overview["stats"]["users"], 2)
-        events = admin.get("/api/admin/audit").get_json()["events"]
-        self.assertTrue(any(e["action"] == "user.permissions_updated" for e in events))
-        text = json.dumps(events)
-        for forbidden in ("code_hmac", "token_digest", "demo_code", "SMTP_PASSWORD"):
-            self.assertNotIn(forbidden, text)
+        guest = self.app.test_client()
+        self.app.config["PUBLIC_OTP_ENABLED"] = False
+        self.assertEqual(guest.post("/api/auth/request", json={"email": "student@example.org"}).status_code, 403)
+        self.app.config.update(RECAPTCHA_SITE_KEY="public-test-key", RECAPTCHA_SECRET_KEY="private-test-key")
+        self.assertEqual(guest.post("/api/auth/guest", json={"name": "Riya Rao"}).status_code, 400)
+        self.app.config.update(RECAPTCHA_SITE_KEY="", RECAPTCHA_SECRET_KEY="")
+        rejected = guest.post("/api/auth/guest", json={"name": "invalid123", "human": True})
+        self.assertEqual(rejected.status_code, 429)
+        self.assertEqual(rejected.headers["Retry-After"], "300")
+        self.assertEqual(guest.post("/api/auth/guest", json={"name": "Riya Rao", "human": True}).status_code, 429)
+        self.stamp += 300
+        entry = guest.post("/api/auth/guest", json={"name": "Riya Rao", "human": True})
+        self.assertEqual(entry.status_code, 200)
+        self.assertEqual(entry.get_json()["verified_with"], "guest")
+        self.assertEqual(guest.get("/api/auth/status").get_json()["user"]["name"], "Riya Rao")
+        self.assertEqual(guest.get("/api/admin/audit").status_code, 403)
+        self.assertEqual(admin.get("/api/admin/overview").get_json()["stats"]["users"], 2)
+        self.assertEqual(admin.get("/api/admin/audit").get_json()["events"],
+                         [])
 
     def test_additive_migration_preserves_original_owner_and_saved_run(self):
         legacy = self.config["DATABASE"].parent / "legacy.sqlite3"

@@ -27,7 +27,7 @@ class AuthTests(unittest.TestCase):
         }
         self.engine.evaluate_scenarios.return_value = {"episodes": 50, "improvement_pct": 12.0}
         self.engine.train_model.return_value = {"training": {"episodes": 2000}}
-        self.config = dict(TESTING=True, DATABASE=Path(self.temp.name) / "test.sqlite3",
+        self.config = dict(TESTING=True, PUBLIC_OTP_ENABLED=True, DATABASE=Path(self.temp.name) / "test.sqlite3",
                            SECRET_KEY_BYTES=b"x" * 32, DEMO_MODE=True,
                            CLOCK=lambda: self.stamp, ENGINE=self.engine,
                            EMAIL_TRANSPORT='smtp', BREVO_API_KEY='', SMTP_USE_SSL=True, SMTP_PORT=465,

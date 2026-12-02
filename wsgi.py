@@ -13,4 +13,5 @@ application = create_app({
     'TRUSTED_HOSTS': [host],
     'DEMO_MODE': False,
     'COOKIE_SECURE': True,
+    'PYTHONANYWHERE_PROXY': host.lower().endswith('.pythonanywhere.com'),
 })

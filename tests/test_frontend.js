@@ -74,8 +74,6 @@ async function main() {
   await new Promise(resolve => setImmediate(resolve));
   assert.doesNotMatch(element('#login-message').textContent, /Could not load/);
   assert.equal(element('html').dataset.theme, 'garden', 'real theme module initializes with the app');
-  assert.equal(element('#send-code').disabled, false);
-  assert.equal(element('#otp-delivery [value="email"]').disabled, true);
   evaluate('const originalApi = api;');
   const metrics = { avg_queue: 0, avg_queue_std: 0, max_queue: 0, max_queue_std: 0,
     return: 0, return_std: 0, switches: 0, switches_std: 0 };
@@ -133,46 +131,22 @@ async function main() {
   evaluate("S.auth.user.status='pending';renderNavigation();");
   assert.equal(evaluate("pages().map(p=>p.id).join(',')"), 'profile');
 
-  // Submit the installed signup handler, using names from the actual form markup.
-  evaluate("api=originalApi;S.csrf='csrf-test';chooseAuth('signup');");
+  evaluate('api=originalApi;');
   const index = fs.readFileSync(path.join(__dirname, '..', 'static', 'index.html'), 'utf8');
-  const signupMarkup = index.match(/<form id="signup-form"[\s\S]*?<\/form>/)[0];
-  const names = [...signupMarkup.matchAll(/\bname="([^"]+)"/g)].map(match => match[1]);
-  const signupFields = { name: 'Riya Rao', email: 'riya@example.test', institution: 'Demo College',
-    department: 'CSE', requested_role: 'faculty', identifier: 'FAC-07', semester: '', phone: '' };
-  assert.deepEqual([...names].sort(), Object.keys(signupFields).sort());
-  assert.doesNotMatch(signupMarkup, /value="admin"/);
-  element('#signup-form').fields = Object.fromEntries(names.map(name => [name, signupFields[name]]));
-  element('#otp-delivery').value = 'email';
-  evaluate('S.auth.mail_configured=true;renderAuthMode();');
-  assert.equal(element('#otp-delivery [value="email"]').disabled, false);
-  sandbox.responder = async path => path === '/api/auth/signup' ? {
-    challenge_id: 'signup-test-challenge', mode: 'smtp', delivery: 'email', message: 'A code was sent.'
-  } : {};
-  requests.length = 0;
-  await element('#signup-form').onsubmit({ preventDefault() {}, currentTarget: element('#signup-form') });
-  assert.equal(requests[0].path, '/api/auth/signup');
-  assert.deepEqual(requests[0].body, { ...signupFields, delivery: 'email' });
-  assert.equal(requests[0].options.headers['X-CSRF-Token'], 'csrf-test');
-  assert.equal(element('#otp-form').hidden, false);
-  assert.match(element('#otp-destination').textContent, /Check the inbox for riya@example.test/);
-  assert.equal(element('#signup-form button[type="submit"]').disabled, false);
-
-  // Verify response enters the approval gate without fetching restricted model data.
-  const pendingUser = { ...signupFields, id: 9, role: 'faculty', status: 'pending', permissions: [] };
+  assert.match(index, /id="visitor-name"/);
+  assert.doesNotMatch(index, /id="otp-form"/);
+  element('#visitor-name').value = 'Riya Rao';
   sandbox.responder = async path => {
-    assert.equal(path, '/api/auth/verify', 'pending users should not trigger bootstrap or experiment requests');
-    return { authenticated: true, user: pendingUser, csrf_token: 'verified-csrf', verified_with: 'email', settings: {} };
+    assert.equal(path, '/api/auth/guest');
+    return { authenticated: true, user: { id: 9, name: 'Riya Rao', role: 'faculty', status: 'pending', permissions: [] },
+      csrf_token: 'visitor-csrf', verified_with: 'guest', settings: {} };
   };
-  element('#otp').value = '123456';
   requests.length = 0;
-  await element('#otp-form').onsubmit({ preventDefault() {}, currentTarget: element('#otp-form') });
-  assert.deepEqual(requests[0].body, { email: 'riya@example.test', challenge_id: 'signup-test-challenge', code: '123456' });
-  assert.equal(evaluate('S.csrf'), 'verified-csrf');
+  await element('#guest-form').onsubmit({ preventDefault() {}, currentTarget: element('#guest-form') });
+  assert.deepEqual(requests[0].body, { name: 'Riya Rao' });
+  assert.equal(evaluate('S.csrf'), 'visitor-csrf');
   assert.equal(element('#header-name').textContent, 'Riya Rao');
-  assert.match(element('#main').innerHTML, /waiting for approval/);
   assert.equal(portalCalls.at(-1), 'profile');
-  assert.equal(element('#presentation-toggle').disabled, true);
 
   // Fresh accounts receive a read-only preview; opening the app never creates a run.
   evaluate("S.auth.user.status='active';S.auth.user.role='student';S.auth.user.permissions=[];");
@@ -201,6 +175,6 @@ async function main() {
   assert.equal(evaluate('S.page'), 'results', 'presenter must skip code when view_code permission is absent');
   assert.equal(element('#presentation-progress').style.width, '66.66666666666666%');
 
-  console.log('Frontend regressions passed: real theme startup, role-aware navigation, signup/verification wiring, approval gate, readonly preview, open-ended presenter, null metrics and chart spacing.');
+  console.log('Frontend regressions passed: real theme startup, role-aware navigation, visitor entry wiring, approval gate, readonly preview, open-ended presenter, null metrics and chart spacing.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

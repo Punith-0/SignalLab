@@ -17,7 +17,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build dashboard image
-        run: docker build --pull --file python-package/Dockerfile --tag "$IMAGE:$VERSION" python-package
+        run: |
+          docker buildx build --load --pull --platform linux/amd64 --provenance=false --sbom=false \
+            --file python-package/Dockerfile --tag "$IMAGE:$VERSION" python-package
       - name: Test dashboard in the container
         shell: bash
         run: |

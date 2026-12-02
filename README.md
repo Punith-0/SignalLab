@@ -59,6 +59,16 @@ Open [localhost:8769](http://127.0.0.1:8769/). The dashboard offers four themes,
 
 </details>
 
+### Run the dashboard with Docker
+
+The [GitHub Packages image](https://github.com/Punith-0/SignalLab/pkgs/container/signallab-dashboard) bundles the Python dashboard and its dependencies. Sign in to `ghcr.io` with an account that has package access, then run:
+
+```bash
+docker run --rm -p 127.0.0.1:8769:8769 ghcr.io/punith-0/signallab-dashboard:0.2.0
+```
+
+Open [localhost:8769](http://127.0.0.1:8769/).
+
 ## Inside the live studio
 
 - **Live lab** lets you pause, scrub, and step through both controllers while their queue counts change.

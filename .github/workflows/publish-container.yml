@@ -22,8 +22,8 @@ jobs:
         shell: bash
         run: |
           docker run --detach --name signallab-smoke --publish 127.0.0.1:8769:8769 "$IMAGE:$VERSION"
-          trap 'docker rm -f signallab-smoke >/dev/null' EXIT
-          curl --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 1 \
+          trap 'docker logs signallab-smoke; docker rm -f signallab-smoke >/dev/null' EXIT
+          curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 1 \
             http://127.0.0.1:8769/ --output /tmp/signallab.html
           grep -F 'Punith Dewangan' /tmp/signallab.html
           grep -F 'Total waiting vehicles by step' /tmp/signallab.html

@@ -2,7 +2,7 @@
 
 Compare a fixed-time traffic light and a Q-learning traffic light in a simulated intersection. Both controllers receive the same seeded arrivals.
 
-Install from a local source checkout with `python -m pip install .`. To include the browser dashboard, use `python -m pip install ".[dashboard]"`. The dashboard and simulator run locally.
+Install the public package with `python -m pip install signallab-rl`. For the dashboard, use `python -m pip install "signallab-rl[dashboard]"`. Install from a local source checkout with `python -m pip install .`. To include the browser dashboard, use `python -m pip install ".[dashboard]"`. The dashboard and simulator run locally.
 
 ```python
 from signallab_rl import bengaluru_traffic_joke, policy_choice, simulate, traffic_presets
